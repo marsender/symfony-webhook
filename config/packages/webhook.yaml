@@ -1,13 +1,15 @@
-framework:
-  webhook:
-    routing:
-      # The webhook routing name must be unique and is part of the URL, eg: /webhook/github
-      github:
-        service: App\Webhook\GithubWebhookParser
-        secret: '%env(GITHUB_WEBHOOK_SECRET)%'
-      gitlab:
-        service: App\Webhook\GitlabWebhookParser
-        secret: '%env(GITLAB_WEBHOOK_SECRET)%'
-      glpi:
-        service: App\Webhook\GlpiWebhookParser
-        secret: '%env(GLPI_WEBHOOK_SECRET)%'
+# yaml-language-server: $schema=../schema.json
+webhook:
+  signature_format: standard
+  no_private_network: true
+  routing:
+    # The webhook routing name must be unique and is part of the URL, eg: /webhook/github
+    github:
+      service: App\Webhook\GithubWebhookParser
+      secret: '%env(GITHUB_WEBHOOK_SECRET)%'
+    gitlab:
+      service: App\Webhook\GitlabWebhookParser
+      secret: '%env(GITLAB_WEBHOOK_SECRET)%'
+    glpi:
+      service: App\Webhook\GlpiWebhookParser
+      secret: '%env(GLPI_WEBHOOK_SECRET)%'

@@ -4,16 +4,18 @@
 /.env.local
 /.env.local.php
 /.env.*.local
-/config/secrets/prod/prod.decrypt.private.php
+/config/secrets/*/*.decrypt.private.php
+!/config/secrets/dev/dev.decrypt.private.php
+!/config/secrets/test/test.decrypt.private.php
 /docker/
 /public/bundles/
 /var/
 /vendor/
 ###< symfony/framework-bundle ###
 
-###> symfony/phpunit-bridge ###
-.phpunit.cache
-###< symfony/phpunit-bridge ###
+###> phpunit/phpunit ###
+/.phpunit.cache/
+###< phpunit/phpunit ###
 
 ###> symfony/asset-mapper ###
 /public/assets/
@@ -29,6 +31,7 @@ phpstan.neon
 ###< phpstan/phpstan ###
 
 ###> vincentlanglet/twig-cs-fixer ###
+/.twig-cs-fixer.php
 /.twig-cs-fixer.cache
 ###< vincentlanglet/twig-cs-fixer ###
 
