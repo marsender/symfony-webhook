@@ -396,11 +396,11 @@ class MattermostBoardService
 			return false;
 		}
 
-		$issueKey = self::getIssueKey($this->issue['url']);
+		$issueKey = $this->getIssueKey($this->issue['url']);
 		$found = false;
 		foreach ($cards as $card) {
 			$cardUrl = $card['properties'][$properties['urlKey']] ?? null;
-			if (!is_string($cardUrl) || self::getIssueKey($cardUrl) !== $issueKey) {
+			if (!is_string($cardUrl) || $this->getIssueKey($cardUrl) !== $issueKey) {
 				continue;
 			}
 			$found = true;
@@ -456,7 +456,7 @@ class MattermostBoardService
 	/**
 	 * Get a comparison key for an issue url, so that GitLab /-/issues/N and /-/work_items/N urls match.
 	 */
-	private static function getIssueKey(string $url): string
+	private function getIssueKey(string $url): string
 	{
 		$url = strtolower(trim($url));
 		if (1 === preg_match('#^(.+?)(?:/-)?/(?:issues|work_items)/(\d+)/?(?:[?\#].*)?$#', $url, $matches)) {
