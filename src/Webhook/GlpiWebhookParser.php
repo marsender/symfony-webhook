@@ -2,7 +2,6 @@
 
 namespace App\Webhook;
 
-use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\ChainRequestMatcher;
 use Symfony\Component\HttpFoundation\Request;
 // use Symfony\Component\HttpFoundation\RequestMatcher\HostRequestMatcher;
