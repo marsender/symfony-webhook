@@ -43,6 +43,22 @@ class BoardControllerTest extends WebTestCase
 		$this->assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
 	}
 
+	public function testLoginIsBlockedAfterFiveWrongPasswords(): void
+	{
+		$client = self::createClient();
+		// Keep the rate limiter state between the requests of the test
+		$client->disableReboot();
+
+		for ($i = 0; $i < 5; ++$i) {
+			$client->request('GET', '/board/', server: ['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'wrong']);
+			$this->assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+		}
+
+		$client->request('GET', '/board/', server: self::ADMIN_CREDENTIALS);
+
+		$this->assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+	}
+
 	public function testAdminCanOpenBoard(): void
 	{
 		$client = self::createClient();

@@ -20,6 +20,8 @@ security:
       provider: users_in_memory
       user_checker_on_refresh: true
       http_basic: ~
+      # 5 attempts per minute for each user name and IP
+      login_throttling: ~
 
       # activate different ways to authenticate
       # https://symfony.com/doc/current/security.html#the-firewall
