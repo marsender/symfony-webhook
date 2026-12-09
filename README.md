@@ -71,7 +71,7 @@ setfacl -m u:www-data:r .env.local && chmod o-r .env.local
 `composer install` clears the cache, which needs the `APP_SECRET` of step 3.
 
 ```bash
-composer install && composer deploy
+composer install --no-dev --optimize-autoloader && composer deploy
 ```
 
 ### 6. Configure Apache
@@ -147,8 +147,12 @@ Uptime Kuma sends the body in compact JSON, which is the form the signature cove
 On the server, in the app folder:
 
 ```bash
-git pull --ff-only && composer install && composer deploy
+git pull --ff-only
+composer install --no-dev --optimize-autoloader
+composer deploy
 ```
+
+`--no-dev` leaves the test and code quality tools off the server: CI runs the tests on every push. PHP-FPM needs no restart when OPcache checks the file dates (`opcache.validate_timestamps` on, the default) and preloading is off (`opcache.preload` empty). Check both with `php-fpm8.5 -i | grep -E '^opcache.(validate_timestamps|preload) '`.
 
 ## Board export script
 
