@@ -6,7 +6,6 @@ use App\Form\ExportBoardType;
 use App\Service\MattermostBoardService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Filesystem\Filesystem;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,7 +16,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 #[Route(path: '/board')]
 class BoardController extends AbstractController
 {
-	private const string cTempPath = '/tmp';
+	private const string cSessionExportKey = 'board_export';
 
 	public function __construct(
 		private readonly MattermostBoardService $mattermostBoardService,
@@ -54,13 +53,10 @@ class BoardController extends AbstractController
 			$content = $this->getBoardContent($data);
 			// Save content to repository path
 			$this->saveToRepoExportPath($data, $content);
-			// Save content for download
-			$fileName = 'board.txt';
-			$filesystem = new Filesystem();
-			$tempFile = sprintf('%s/%s', self::cTempPath, $fileName);
-			$filesystem->dumpFile($tempFile, $content);
+			// Keep content in the session of the user for download
+			$request->getSession()->set(self::cSessionExportKey, $content);
 
-			return $this->redirectToRoute('app_board_export_download', ['fileName' => $fileName]);
+			return $this->redirectToRoute('app_board_export_download');
 		}
 
 		return $this->render('board/export.html.twig', [
@@ -68,12 +64,19 @@ class BoardController extends AbstractController
 		]);
 	}
 
-	#[Route(path: '/export/download/{fileName}', name: 'app_board_export_download')]
-	public function boardExportDownload(string $fileName): BinaryFileResponse
+	#[Route(path: '/export/download', name: 'app_board_export_download')]
+	public function boardExportDownload(Request $request): Response
 	{
-		$tempFile = sprintf('%s/%s', self::cTempPath, $fileName);
+		$content = $request->getSession()->get(self::cSessionExportKey);
+		if (!is_string($content)) {
+			throw $this->createNotFoundException('No board export to download');
+		}
 
-		return $this->serveFile($tempFile, 'text/plain');
+		$response = new Response($content);
+		$response->headers->set('Content-Type', 'text/plain; charset=UTF-8');
+		$response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, 'board.txt'));
+
+		return $response;
 	}
 
 	/**
@@ -177,20 +180,5 @@ class BoardController extends AbstractController
 		$filesystem->dumpFile($filePath, $content);
 
 		return true;
-	}
-
-	private function serveFile(string $filePath, string $contentType): BinaryFileResponse
-	{
-		$file = new \SplFileInfo($filePath);
-		$response = new BinaryFileResponse($file);
-
-		// Set headers
-		$response->headers->set('Content-Type', $contentType);
-		$response->headers->set('Content-Disposition', HeaderUtils::makeDisposition(
-			ResponseHeaderBag::DISPOSITION_ATTACHMENT,
-			$file->getBaseName()
-		));
-
-		return $response;
 	}
 }

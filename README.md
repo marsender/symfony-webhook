@@ -64,10 +64,16 @@ nano .env.local
 # Set board api v2 url and yaml config file
 ```
 
+Set the secrets in `.env.local`. The committed `.env` has empty values, and the app does not work with them:
+- `APP_SECRET`: a random value, eg: `openssl rand -hex 16`
+- `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET`, `GLPI_WEBHOOK_SECRET`: the secret set in each webhook sender. The app rejects every webhook of a provider whose secret is empty.
+- `ADMIN_PASSWORD_HASH`: the password hash of the `admin` user, who can open `/board` and `/test`. Generate it with `bin/console security:hash-password`, and quote it with single quotes, because it contains `$`.
+
 Setup Github to send the webhooks to your application url
 - Go to Settings | Webhooks | Settings tab
 	- Set the Payload URL with your app url, eg: https://webhook.host/webhook/github
 	- Set the Content type to: application/json
+	- Set the Secret to the value of `GITHUB_WEBHOOK_SECRET`
 	- Set "Which events would you like to trigger this webhook?" to "Let me select individual events."
 		- Select at least the "Issues" checkbox
 

@@ -36,14 +36,11 @@ final class GitlabWebhookParser extends AbstractRequestParser
 	 */
 	protected function doParse(Request $request, #[\SensitiveParameter] string $secret): RemoteEvent
 	{
-		$appEnv = $_ENV['APP_ENV'];
-
-		// Validate the request against $secret: GitLab sends the webhook secret token as is
-		if ('test' !== $appEnv && '' !== $secret) {
-			$token = $request->headers->get('X-Gitlab-Token');
-			if (!is_string($token) || !hash_equals($secret, $token)) {
-				throw new RejectWebhookException(Response::HTTP_UNAUTHORIZED, 'Invalid authentication token');
-			}
+		// Validate the request against $secret: GitLab sends the webhook secret token as is.
+		// Reject every request when no secret is configured.
+		$token = $request->headers->get('X-Gitlab-Token');
+		if ('' === $secret || !is_string($token) || !hash_equals($secret, $token)) {
+			throw new RejectWebhookException(Response::HTTP_UNAUTHORIZED, 'Invalid authentication token');
 		}
 
 		$payload = $request->getPayload();
