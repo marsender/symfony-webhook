@@ -18,7 +18,6 @@ class HomeController extends AbstractController
 		$items[] = '/webhook/gitlab';
 		$items[] = '/webhook/glpi';
 		$items[] = '/board';
-		$items[] = '/test';
 
 		return $this->render('home/index.html.twig', [
 			'items' => $items,

@@ -11,6 +11,3 @@ board:
     dailyRate: Daily rate
     week: Week
     activity: board activity
-
-test:
-  title: Tests
