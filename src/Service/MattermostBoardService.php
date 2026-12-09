@@ -17,6 +17,8 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
 class MattermostBoardService
 {
 	private const string authTokenPattern = 'MMAUTHTOKEN=';
+	// Card timestamps are UTC: the export dates them in the time zone of the boards
+	private const string boardTimezone = 'Europe/Paris';
 
 	private array $config = [];
 	private array $boardConfig = [];
@@ -570,7 +572,7 @@ class MattermostBoardService
 			}
 			$jsonDateInfo = json_decode((string) $dateInfo, true);
 			$timestamp = $jsonDateInfo['from'];
-			$dateFrom = new \DateTime('@'.($timestamp / 1000));
+			$dateFrom = new \DateTime('@'.($timestamp / 1000))->setTimezone(new \DateTimeZone(self::boardTimezone));
 			$date = new \DateTime($dateFrom->format('Y-m-d'));
 			if ($date < $dateMin || $date > $dateMax) {
 				continue;

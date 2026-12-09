@@ -43,6 +43,21 @@ class MattermostBoardServiceTest extends TestCase
 		$this->assertLessThanOrEqual($after, $date['from']);
 	}
 
+	public function testExportDatesCardsInParisTime(): void
+	{
+		$service = $this->createService([
+			// 30 November 23:30 UTC is 1 December 00:30 in Paris
+			['id' => 'card-dec', 'title' => 'December', 'properties' => ['date-key' => json_encode(['from' => 1796081400000]), 'duration-key' => '2']],
+			// 31 December 23:30 UTC is 1 January 00:30 in Paris
+			['id' => 'card-jan', 'title' => 'January', 'properties' => ['date-key' => json_encode(['from' => 1798759800000]), 'duration-key' => '3']],
+		]);
+
+		$cards = $service->exportRepository('board-closable', new \DateTime('2026-12-01'), new \DateTime('2026-12-31'));
+
+		$this->assertSame(['December'], array_column($cards, 'title'));
+		$this->assertSame('2026-12-01 00:30', current($cards)['date']->format('Y-m-d H:i'));
+	}
+
 	public function testGitlabCloseMatchesIssuesUrlFromWorkItemsUrl(): void
 	{
 		$service = $this->createService([
