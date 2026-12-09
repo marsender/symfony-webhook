@@ -17,7 +17,7 @@ class BoardControllerTest extends WebTestCase
 
 	public static function protectedPages(): array
 	{
-		return [['/board/'], ['/board/export'], ['/board/export/download'], ['/test/'], ['/test/board']];
+		return [['/'], ['/board/'], ['/board/export'], ['/board/export/download'], ['/test/'], ['/test/board']];
 	}
 
 	#[DataProvider('protectedPages')]
