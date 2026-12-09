@@ -98,7 +98,29 @@ class MattermostBoardServiceTest extends TestCase
 		$this->assertSame(self::API_URL.'/cards/card-12', $this->requests[1]['url']);
 		$this->assertSame(['updatedProperties' => [
 			'status-key' => 'status-todo',
+			'url-key' => 'https://github.com/marsender/symfony-webhook/issues/12',
 			'date-key' => json_encode(['from' => self::DATE_FROM]),
+		]], $this->requests[1]['body']);
+	}
+
+	/**
+	 * The board API replaces all the properties of a card with the patched ones, so the patch must carry them all.
+	 */
+	public function testCloseKeepsTheOtherProperties(): void
+	{
+		$card = $this->card('card-12', 'https://github.com/marsender/symfony-webhook/issues/12');
+		$card['properties']['assigned-key'] = ['user-marsender'];
+		$card['properties']['duration-key'] = '4';
+		$service = $this->createService([$card]);
+
+		$res = $service->consume($this->issue('marsender/symfony-webhook', 'closed', 'https://github.com/marsender/symfony-webhook/issues/12'));
+
+		$this->assertTrue($res);
+		$this->assertSame(['updatedProperties' => [
+			'status-key' => 'status-done',
+			'url-key' => 'https://github.com/marsender/symfony-webhook/issues/12',
+			'assigned-key' => ['user-marsender'],
+			'duration-key' => '4',
 		]], $this->requests[1]['body']);
 	}
 
@@ -114,7 +136,7 @@ class MattermostBoardServiceTest extends TestCase
 		$this->assertCount(1, $this->requests);
 	}
 
-	public function testCloseCardAlreadyDoneSetsOnlyDateEnd(): void
+	public function testCloseCardAlreadyDoneChangesOnlyDateEnd(): void
 	{
 		$service = $this->createService([
 			$this->card('card-12', 'https://github.com/marsender/symfony-webhook/issues/12', 'status-done', ['from' => self::DATE_FROM]),
@@ -125,11 +147,12 @@ class MattermostBoardServiceTest extends TestCase
 		$this->assertTrue($res);
 		$this->assertCount(2, $this->requests);
 		$updated = $this->requests[1]['body']['updatedProperties'];
-		$this->assertSame(['date-key'], array_keys($updated));
+		$this->assertSame('status-done', $updated['status-key']);
+		$this->assertSame('https://github.com/marsender/symfony-webhook/issues/12', $updated['url-key']);
 		$this->assertArrayHasKey('to', json_decode($updated['date-key'], true));
 	}
 
-	public function testCloseCardWithoutDateSetsOnlyStatus(): void
+	public function testCloseCardWithoutDateChangesOnlyStatus(): void
 	{
 		$service = $this->createService([
 			$this->card('card-12', 'https://github.com/marsender/symfony-webhook/issues/12'),
@@ -138,7 +161,10 @@ class MattermostBoardServiceTest extends TestCase
 		$res = $service->consume($this->issue('marsender/symfony-webhook', 'closed', 'https://github.com/marsender/symfony-webhook/issues/12'));
 
 		$this->assertTrue($res);
-		$this->assertSame(['updatedProperties' => ['status-key' => 'status-done']], $this->requests[1]['body']);
+		$this->assertSame(['updatedProperties' => [
+			'status-key' => 'status-done',
+			'url-key' => 'https://github.com/marsender/symfony-webhook/issues/12',
+		]], $this->requests[1]['body']);
 	}
 
 	public function testCloseWithoutMatchingCard(): void

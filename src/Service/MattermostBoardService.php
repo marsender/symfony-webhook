@@ -404,7 +404,8 @@ class MattermostBoardService
 			if ([] === $updatedProperties) {
 				continue;
 			}
-			if (!$this->patchCard($card['id'], $updatedProperties, $authToken)) {
+			// The board API replaces all the properties of the card with the patched ones: send them all
+			if (!$this->patchCard($card['id'], array_replace($card['properties'], $updatedProperties), $authToken)) {
 				return false;
 			}
 		}
@@ -499,7 +500,7 @@ class MattermostBoardService
 	}
 
 	/**
-	 * Update some properties of a card.
+	 * Set the properties of a card: the board API replaces all of them with the given ones.
 	 *
 	 * @see https://github.com/mattermost/focalboard/blob/main/server/api/cards.go PATCH /cards/{cardID}
 	 */
