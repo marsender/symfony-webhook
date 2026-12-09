@@ -19,6 +19,30 @@ class MattermostBoardServiceTest extends TestCase
 	/** @var list<array{method: string, url: string, body: ?array}> */
 	private array $requests = [];
 
+	public function testOpenCreatesCard(): void
+	{
+		$service = $this->createService([]);
+
+		$before = (int) floor(microtime(true) * 1000);
+		$res = $service->consume($this->issue('marsender/symfony-webhook', 'opened', 'https://github.com/marsender/symfony-webhook/issues/12'));
+		$after = (int) ceil(microtime(true) * 1000);
+
+		$this->assertTrue($res);
+		$this->assertCount(1, $this->requests);
+		$this->assertSame('POST', $this->requests[0]['method']);
+		$this->assertSame(self::API_URL.'/boards/board-1/cards', $this->requests[0]['url']);
+
+		$card = $this->requests[0]['body'];
+		$this->assertSame('symfony-webhook - Issue title', $card['title']);
+		$this->assertSame('user-marsender', $card['createdBy']);
+		$this->assertSame('status-todo', $card['properties']['status-key']);
+		$this->assertSame('https://github.com/marsender/symfony-webhook/issues/12', $card['properties']['url-key']);
+		$this->assertSame(['user-marsender'], $card['properties']['assigned-key']);
+		$date = json_decode($card['properties']['date-key'], true);
+		$this->assertGreaterThanOrEqual($before, $date['from']);
+		$this->assertLessThanOrEqual($after, $date['from']);
+	}
+
 	public function testGitlabCloseMatchesIssuesUrlFromWorkItemsUrl(): void
 	{
 		$service = $this->createService([
@@ -150,6 +174,10 @@ class MattermostBoardServiceTest extends TestCase
 
 			if ('GET' === $method) {
 				return new MockResponse((string) json_encode($cards));
+			}
+
+			if ('POST' === $method) {
+				return new MockResponse('{"id":"card-new"}');
 			}
 
 			return new MockResponse('{}', ['http_code' => $patchStatusCode]);

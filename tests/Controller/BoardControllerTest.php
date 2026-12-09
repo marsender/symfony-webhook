@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
+use App\Service\MattermostBoardService;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\BrowserKit\Cookie;
+use Symfony\Component\DomCrawler\Form;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 class BoardControllerTest extends WebTestCase
@@ -88,6 +93,72 @@ class BoardControllerTest extends WebTestCase
 		$this->assertResponseHeaderSame('Content-Type', 'text/plain; charset=UTF-8');
 		$this->assertResponseHeaderSame('Content-Disposition', 'attachment; filename=board.txt');
 		$this->assertSame("## Board export\n", $client->getResponse()->getContent());
+	}
+
+	public function testExportUsesTheDailyRateOfTheForm(): void
+	{
+		$client = $this->createExportClient();
+
+		$client->submit($this->getExportForm($client), ['export_board[dailyRate]' => '400']);
+
+		$this->assertResponseRedirects('/board/export/download');
+		$client->followRedirect();
+		$this->assertResponseIsSuccessful();
+		$this->assertStringContainsString('# Total: 1 days (8 hours) 400 €', (string) $client->getResponse()->getContent());
+	}
+
+	public function testExportWithoutDateShowsAFormError(): void
+	{
+		$client = $this->createExportClient();
+
+		$client->submit($this->getExportForm($client), ['export_board[dateMin]' => '']);
+
+		$this->assertResponseStatusCodeSame(Response::HTTP_UNPROCESSABLE_ENTITY);
+	}
+
+	/**
+	 * A client logged in as admin, whose board service reads one card of 8 hours on 21 November 2026.
+	 */
+	private function createExportClient(): KernelBrowser
+	{
+		$client = self::createClient(server: self::ADMIN_CREDENTIALS);
+		// Keep the board service below for every request of the test
+		$client->disableReboot();
+
+		$card = [
+			'id' => 'card-1',
+			'title' => 'Card 1',
+			'properties' => [
+				'date-key' => json_encode(['from' => 1795262400000]),
+				'duration-key' => '8',
+			],
+		];
+		$httpClient = new MockHttpClient(new MockResponse((string) json_encode([$card])));
+		self::getContainer()->set(MattermostBoardService::class, new MattermostBoardService(
+			$httpClient,
+			new NullLogger(),
+			dirname(__DIR__),
+			'https://mattermost.test/api/v4/users/login',
+			'test-token',
+			'',
+			'',
+			'https://mattermost.test/plugins/focalboard/api/v2',
+			'fixtures/mattermost_board.yaml',
+		));
+
+		return $client;
+	}
+
+	private function getExportForm(KernelBrowser $client): Form
+	{
+		$crawler = $client->request('GET', '/board/export');
+		$this->assertResponseIsSuccessful();
+
+		return $crawler->selectButton('export_board[export]')->form([
+			'export_board[repository]' => 'board-closable',
+			'export_board[dateMin]' => '2026-11-01',
+			'export_board[dateMax]' => '2026-11-30',
+		]);
 	}
 
 	private function setSessionExport(KernelBrowser $client, string $content): void

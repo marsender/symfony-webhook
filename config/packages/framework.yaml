@@ -29,6 +29,12 @@ when@dev:
   framework:
     csrf_protection: false
 
+when@prod:
+  framework:
+    session:
+      # The app runs behind a TLS proxy, so the request PHP sees is not HTTPS and "auto" would not set the flag
+      cookie_secure: true
+
 when@test:
   framework:
     test: true
