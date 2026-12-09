@@ -52,7 +52,9 @@ Messenger, Scheduler, RateLimiter, Workflow... Usually there is one, and
 
 Run the tests with `composer test`. It runs PHPUnit with `phpunit.xml` and
 excludes the `failure` group. When Xdebug is loaded, it also writes the coverage
-report and updates `.github/badges/coverage.svg`. Other checks are Composer
+report and updates `.github/badges/coverage.svg`. The script sets
+`XDEBUG_MODE=coverage` for PHPUnit, so it works with the `XDEBUG_MODE=off` of
+the `php` container. Other checks are Composer
 scripts too: `composer phpstan`, `composer rector`, `composer php-cs-fixer` and
 `composer twig-cs-fixer`. `composer fix` runs rector, the tests and both fixers.
 
