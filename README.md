@@ -3,169 +3,196 @@
 ![CI](https://github.com/marsender/symfony-webhook/workflows/CI/badge.svg)
 ![Code Coverage](https://github.com/marsender/symfony-webhook/raw/main/.github/badges/coverage.svg)
 
-## Description
+A Symfony 8 application that receives GitHub and GitLab issue webhooks and updates the cards of Mattermost boards:
 
-This is a starter web application with Symfony 8 to setup webhooks.
+- an opened issue creates a card;
+- a closed issue sets the card to its closed status and sets the end date;
+- a reopened issue restores the open status and removes the end date.
 
-References :
+The `/board/export` page exports the activity of a board for a period, with the total in days and the amount for a daily rate.
+
+Every page except `/webhook/...` asks for the `admin` login. Webhooks must be signed with the secret of their provider.
+
+## Requirements
+
+- PHP 8.4 or later, with PHP-FPM
+- Apache 2.4 with `mod_proxy_fcgi`, or the Docker setup of this repository
+- Composer, and the `acl` package for `setfacl`
+- A Mattermost server with the Boards plugin
+
+## Install on a server
+
+The commands run in the app folder, as the user who deploys (here `didier`), with `www-data` as the PHP-FPM user.
+
+### 1. Clone
+
+```bash
+git clone https://github.com/marsender/symfony-webhook.git /opt/git/marsender/symfony-webhook
+cd /opt/git/marsender/symfony-webhook
+```
+
+### 2. Give `www-data` and the deploy user access to `var/`
+
+Both users can then clear the cache and write the logs, so the deploy needs no `sudo`.
+
+```bash
+if ! command -v setfacl >/dev/null; then echo "STOP: setfacl missing (sudo apt-get install -y acl), nothing done"; elif ! id www-data >/dev/null 2>&1; then echo "STOP: no www-data user, nothing done"; else mkdir -p var && sudo setfacl -R -m u:www-data:rwX -m u:didier:rwX var && sudo setfacl -dR -m u:www-data:rwX -m u:didier:rwX var && getfacl -p var/cache | grep -E 'user:|default:user:'; fi
+```
+
+### 3. Create `.env.local`
+
+If you have the `.env.local` of the previous install, restore it. Otherwise, create it with these values. The committed `.env` has empty secrets, and the app does not work with them.
+
+| Variable | Value |
+|---|---|
+| `APP_ENV` | `prod` |
+| `APP_SECRET` | a random value: `openssl rand -hex 16` |
+| `ADMIN_PASSWORD_HASH` | the hash of the `admin` password: `bin/console security:hash-password`. Quote it with single quotes, because it contains `$`. |
+| `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET` | a random value each: `openssl rand -hex 32`. The same value goes into every webhook of that provider (step 7). |
+| `MATTERMOST_AUTH_TOKEN` | a Mattermost personal access token, or leave it empty and set `MATTERMOST_LOGIN_USER` and `MATTERMOST_LOGIN_PASSWORD` |
+| `MATTERMOST_API_URL` | `https://<mattermost host>/api/v4/users/login` |
+| `MATTERMOST_BOARD_API_URL` | `https://<mattermost host>/plugins/focalboard/api/v2` |
+| `MATTERMOST_BOARD_CONFIG` | `app/mattermost_board_prod.yaml` |
+| `BOARD_DAILY_RATE` | the default daily rate of the export form |
+| `BOARD_EXPORT_PATH` | optional: a folder where each export is also saved, in a subfolder per board |
+
+Then allow only you and `www-data` to read the file:
+
+```bash
+setfacl -m u:www-data:r .env.local && chmod o-r .env.local
+```
+
+### 4. Create the board config
+
+`app/mattermost_board_prod.yaml` is not in git. It maps each repository to a board, and each GitHub or GitLab user to a Mattermost user id. Restore it from the previous install, or start from `app/mattermost_board.yaml`, which documents the format.
+
+### 5. Install the packages and build
+
+`composer install` clears the cache, which needs the `APP_SECRET` of step 3.
+
+```bash
+composer install && composer deploy
+```
+
+### 6. Configure Apache
+
+The virtual host is kept in the `ct-opaleproject` repository, in `cmd/webhook.conf`. The `<Directory>` block of `public/` needs:
+
+```apache
+FallbackResource /index.php
+# The app checks the login itself: PHP-FPM needs the Authorization header
+CGIPassAuth On
+Require all granted
+```
+
+Do not add an Apache Basic auth: the browser can send only one login, and the app asks for its own. Do not add a global `Header add Set-Cookie` either: it creates a cookie instead of changing the flags of the existing ones. The app sets its own cookie flags.
+
+### 7. Configure the webhook senders
+
+In each GitHub repository, in Settings > Webhooks:
+
+- Payload URL: `https://webhook.example.com/webhook/github`
+- Content type: `application/json`
+- Secret: the value of `GITHUB_WEBHOOK_SECRET`
+- Events: "Let me select individual events", then "Issues"
+
+In each GitLab project, in Settings > Webhooks:
+
+- URL: `https://webhook.example.com/webhook/gitlab`
+- Secret token: the value of `GITLAB_WEBHOOK_SECRET`
+- Trigger: "Issues events"
+
+To list the repositories that already send webhooks to the app, with the `gh` and `glab` CLIs:
+
+```bash
+gh api "repos/<owner>/<repo>/hooks" --jq '.[] | select(.config.url | test("/webhook/")) | .config.url'
+glab api "projects/<group>%2F<project>/hooks" | jq -r '.[] | select(.url | test("/webhook/")) | .url'
+```
+
+When a secret changes, update every webhook of that provider.
+
+### 8. Monitor with Uptime Kuma
+
+The monitor sends a signed GitHub request whose payload has no issue, so the app answers 202 and changes nothing. A 202 shows that Apache, PHP and the app work, and that the app reads the GitHub secret.
+
+Generate the header on the server, in the app folder. It prints a signature, not the secret:
+
+```bash
+secret=$(grep -E '^GITHUB_WEBHOOK_SECRET=' .env.local 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "'\"")
+body='{"sender":{"login":"uptime-kuma"},"repository":{"full_name":"uptime-kuma/monitor"}}'
+if [ -n "$secret" ]; then
+  printf '{"X-Hub-Signature-256": "sha256=%s"}\n' "$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$secret" -r | cut -d' ' -f1)"
+else
+  echo "STOP: GITHUB_WEBHOOK_SECRET not found in .env.local, nothing done"
+fi
+unset secret
+```
+
+Then add an HTTP(s) monitor:
+
+| Field | Value |
+|---|---|
+| URL | `https://webhook.example.com/webhook/github` |
+| Method | POST |
+| Body Encoding | JSON |
+| Body | `{"sender":{"login":"uptime-kuma"},"repository":{"full_name":"uptime-kuma/monitor"}}` |
+| Headers | the JSON printed by the command above |
+| Accepted Status Codes | 200-299 |
+| Authentication | None |
+
+Uptime Kuma sends the body in compact JSON, which is the form the signature covers: do not add spaces to it. A 401 means that the GitHub secret changed: generate the header again.
+
+## Deploy an update
+
+On the server, in the app folder:
+
+```bash
+git pull --ff-only && composer install && composer deploy
+```
+
+## Board export script
+
+`cmd/symfony-webhook-mattermost_board.sh` in the `ct-opaleproject` repository exports the boards of the month from a local install. It reads the `admin` login from `~/.netrc`:
+
+```
+machine symfony-webhook.localhost login admin password <local admin password>
+```
+
+Run `chmod 600 ~/.netrc` after you edit it.
+
+## Development
+
+### Docker
+
+```bash
+HTTP_PORT=8080 HTTPS_PORT=8443 HTTP3_PORT=8443 docker compose up -d --wait
+```
+
+Browse `https://localhost:8443`. In dev, `APP_SECRET` comes from `.env.dev`. Set `ADMIN_PASSWORD_HASH` in `.env.local` to log in.
+
+```bash
+docker compose exec php composer test     # PHPUnit, and the coverage badge
+docker compose exec php composer phpstan
+docker compose exec php composer rector
+docker compose exec php composer fix      # rector, tests and both code style fixers
+docker compose stop
+```
+
+### Local Apache
+
+A local virtual host works like the server one (step 6). It also needs `CGIPassAuth On`, or the login is never accepted.
+
+### Useful commands
+
+```bash
+bin/console debug:asset-map --full   # mapped assets
+bin/console importmap:outdated       # outdated JS packages
+bin/console importmap:update         # update them
+bin/console make:webhook             # create a webhook parser and consumer
+```
+
+## References
 
 - [Symfony Webhook doc](https://symfony.com/doc/current/webhook.html)
 - [Webhook and RemoteEvent Components](https://symfony.com/blog/new-in-symfony-6-3-webhook-and-remoteevent-components)
 - [JoliCode Symfony Webhook & RemoteEvent](https://jolicode.com/blog/symfony-webhook-remoteevent-or-how-to-simplify-external-event-management)
-
-## Requirements
-
-This project require the following to get started :
-
-- PHP 8.4
-
-## Install
-
-Clone [Symfony webhook repository](https://github.com/marsender/symfony-webhook)
-
-```bash
-git clone https://github.com/marsender/symfony-webhook.git
-cd symfony-webhook
-```
-
-Fix rights on var
-```bash
-apt-get install -y acl
-stat -c '%U:%G %a %n' var var/cache var/cache/* var/log 2>/dev/null; if ! command -v setfacl >/dev/null; then echo "STOP: setfacl missing (sudo apt-get install -y acl), nothing done"; elif ! id www-data >/dev/null 2>&1; then echo "STOP: no www-data user, nothing done"; else   sudo setfacl -R -m u:www-data:rwX -m u:didier:rwX var &&   sudo setfacl -dR -m u:www-data:rwX -m u:didier:rwX var &&   sudo find var/cache -mindepth 1 -maxdepth 1 \( -name '*~' -o -name '.*' \) -exec rm -rf {} + &&   sudo -u www-data bin/console cache:clear --no-ansi 2>&1 | tail -3 && composer run-script auto-scripts 2>&1 | tail -5 &&   getfacl -p var/cache | grep -E 'user:|default:user:'; fi
-```
-
-Install php dependencies
-```bash
-composer install
-sudo chown -R www-data:$USER var
-```
-
-Install importmap vendor files
-```bash
-bin/console importmap:install
-```
-
-Build for production
-```bash
-composer cache-clear
-bin/console asset-map:compile
-```
-or use the command
-```bash
-composer deploy
-```
-
-# Config
-
-Setup mattermost config in the env file
-```bash
-nano .env.local
-# Set authentication: either the permanent auth token or the mattermost login user and password
-# Set board api v2 url and yaml config file
-```
-
-Set the secrets in `.env.local`. The committed `.env` has empty values, and the app does not work with them:
-- `APP_SECRET`: a random value, eg: `openssl rand -hex 16`
-- `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET`, `GLPI_WEBHOOK_SECRET`: the secret set in each webhook sender. The app rejects every webhook of a provider whose secret is empty.
-- `ADMIN_PASSWORD_HASH`: the password hash of the `admin` user. Every page except `/webhook/...` asks for this login. With Apache and PHP-FPM, the virtual host needs `CGIPassAuth On`, so that PHP receives the login. Generate it with `bin/console security:hash-password`, and quote it with single quotes, because it contains `$`.
-
-Setup Github to send the webhooks to your application url
-- Go to Settings | Webhooks | Settings tab
-	- Set the Payload URL with your app url, eg: https://webhook.host/webhook/github
-	- Set the Content type to: application/json
-	- Set the Secret to the value of `GITHUB_WEBHOOK_SECRET`
-	- Set "Which events would you like to trigger this webhook?" to "Let me select individual events."
-		- Select at least the "Issues" checkbox
-
-# Delopper instructions
-
-## Debugging: Seeing All Mapped Assets
-
-```bash
-bin/console debug:asset-map --full
-```
-
-## Update importmap packages
-
-```bash
-# List outedated packages
-bin/console importmap:outdated
-# Update oudated packages
-bin/console importmap:update # add packagename to update only one package
-```
-
-## Install ES Module Shims for older browsers compatibility
-
-```bash
-bin/console importmap:require es-module-shims
-```
-
-## Create webhook files and select request matchers
-
-```bash
-bin/console make:webhook
-```
-
-## Symfony Docker
-
-If not already done, [install Docker Compose](https://docs.docker.com/compose/install/)
-
-Read the [official doc](https://github.com/dunglas/symfony-docker/blob/main/docs/existing-project.md)
-
-Build the docker images
-```bash
-docker compose build --no-cache
-```
-
-Start the docker container
-```bash
-HTTP_PORT=8000 \
-HTTPS_PORT=4443 \
-HTTP3_PORT=4443 \
-docker compose up --pull always -d --wait
-```
-
-Test database
-```bash
-docker compose exec php bin/console dbal:run-sql -q "SELECT 1" && echo "OK" || echo "Connection is not working"
-```
-
-Debug container
-```bash
-docker ps
-docker exec -ti `container-id` /bin/bash # Enter the container
-docker logs --tail 500 --follow --timestamps `container-id` # Display container logs
-```
-
-Debug php container
-```bash
-docker compose exec php php --version
-docker compose exec -ti php /bin/bash
-```
-
-Recreate database
-```bash
-docker compose exec php bin/console doctrine:database:drop --force --if-exists
-docker compose exec php bin/console doctrine:database:create --if-not-exists
-docker compose exec php bin/console doctrine:schema:update --force --complete
-docker compose exec php bin/console doctrine:schema:validate
-docker compose exec php bin/console doctrine:fixtures:load -n
-```
-
-Test app
-```bash
-docker compose exec php composer test
-```
-
-To add a package available for the version of php configured for the docker container (and not your host)
-```bash
-docker compose exec php composer require `package-name`
-```
-
-Browse `https//localhost:4443`
-
-Stop the docker container
-```bash
-docker compose down --remove-orphans
-sudo rm -rf ./docker # To remove application database
-```
