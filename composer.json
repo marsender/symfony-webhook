@@ -94,7 +94,7 @@
 			"composer cache-clear; rm -rf public/assets; bin/console asset-map:compile"
 		],
 		"cache-clear": [
-			"sudo -u www-data bin/console cache:clear"
+			"bin/console cache:clear"
 		],
 		"test": [
 			"if php -m | grep -q 'xdebug'; then XDEBUG_MODE=coverage ./bin/phpunit -c ./phpunit.xml --exclude-group failure --coverage-clover var/coverage/coverage.xml && vendor/bin/php-coverage-badger var/coverage/coverage.xml .github/badges/coverage.svg; else ./bin/phpunit -c ./phpunit.xml --exclude-group failure --no-coverage; fi"
