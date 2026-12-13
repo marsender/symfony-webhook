@@ -76,7 +76,7 @@ composer install --no-dev --optimize-autoloader && composer deploy
 
 ### 6. Configure Apache
 
-The virtual host is kept in the `ct-opaleproject` repository, in `cmd/webhook.conf`. The `<Directory>` block of `public/` needs:
+In the virtual host, the `<Directory>` block of `public/` needs:
 
 ```apache
 FallbackResource /index.php
@@ -156,7 +156,7 @@ Its `--no-dev` leaves the test and code quality tools off the server: CI runs th
 
 ## Board export script
 
-`cmd/symfony-webhook-mattermost_board.sh` in the `ct-opaleproject` repository exports the boards of the month from a local install. It reads the `admin` login from `~/.netrc`:
+A script that exports the boards of the month from a local install can read the `admin` login from `~/.netrc`, for example with `curl --netrc`:
 
 ```
 machine symfony-webhook.localhost login admin password <local admin password>
