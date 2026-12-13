@@ -144,15 +144,15 @@ Uptime Kuma sends the body in compact JSON, which is the form the signature cove
 
 ## Deploy an update
 
-On the server, in the app folder:
+On the server, in the app folder, once the commits are pushed to `main`:
 
 ```bash
-git pull --ff-only
-composer install --no-dev --optimize-autoloader
-composer deploy
+cmd/deploy.sh
 ```
 
-`--no-dev` leaves the test and code quality tools off the server: CI runs the tests on every push. PHP-FPM needs no restart when OPcache checks the file dates (`opcache.validate_timestamps` on, the default) and preloading is off (`opcache.preload` empty). Check both with `php-fpm8.5 -i | grep -E '^opcache.(validate_timestamps|preload) '`.
+[cmd/deploy.sh](cmd/deploy.sh) pulls `main`, installs the packages and runs `composer deploy`. It checks first that `.env.local` sets `APP_ENV=prod` and that the repo has no local changes, and prints `STOP` otherwise. Then it stops at the first failing step and ends with `DEPLOY OK` or `DEPLOY FAILED`. It needs no `sudo`, thanks to the ACLs of step 2.
+
+Its `--no-dev` leaves the test and code quality tools off the server: CI runs the tests on every push. PHP-FPM needs no restart when OPcache checks the file dates (`opcache.validate_timestamps` on, the default) and preloading is off (`opcache.preload` empty). Check both with `php-fpm8.5 -i | grep -E '^opcache.(validate_timestamps|preload) '`.
 
 ## Board export script
 
