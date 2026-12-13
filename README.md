@@ -175,11 +175,16 @@ HTTP_PORT=8080 HTTPS_PORT=8443 HTTP3_PORT=8443 docker compose up -d --wait
 Browse `https://localhost:8443`. In dev, `APP_SECRET` comes from `.env.dev`. Set `ADMIN_PASSWORD_HASH` in `.env.local` to log in.
 
 ```bash
-docker compose exec php composer test     # PHPUnit, and the coverage badge
-docker compose exec php composer phpstan
-docker compose exec php composer rector
-docker compose exec php composer fix      # rector, tests and both code style fixers
 docker compose stop
+```
+
+Run Composer and its checks on the host, not in the `php` container. The container runs as root, so the files that it writes in the project belong to root.
+
+```bash
+composer test     # PHPUnit, and the coverage badge
+composer phpstan
+composer rector
+composer fix      # rector, tests and both code style fixers
 ```
 
 ### Local Apache

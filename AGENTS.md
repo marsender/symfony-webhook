@@ -37,9 +37,11 @@ Messenger, Scheduler, RateLimiter, Workflow... Usually there is one, and
   (FrankenPHP) and the `database` service (MariaDB), and `compose.override.yaml`
   adds the dev build and a `mailer` service (Mailpit). Start them with
   `docker compose up -d --wait`.
-- Run commands inside the `php` container, which has the env vars of the
-  services: `docker compose exec php bin/console ...`,
-  `docker compose exec php composer ...`.
+- Run `composer` and the makers on the host, not in the `php` container. The
+  container runs as root, so the files it writes in the project belong to
+  root.
+- Run the other commands inside the `php` container, which has the env vars of
+  the services: `docker compose exec php bin/console ...`.
 - There's no need to clear the cache in dev: the kernel rebuilds what changed.
 - When something fails, read `var/log/dev.log` and the profiler (`/_profiler`
   lists the last requests) before changing code. `docker compose logs php`
@@ -53,8 +55,8 @@ Messenger, Scheduler, RateLimiter, Workflow... Usually there is one, and
 Run the tests with `composer test`. It runs PHPUnit with `phpunit.xml` and
 excludes the `failure` group. When Xdebug is loaded, it also writes the coverage
 report and updates `.github/badges/coverage.svg`. The script sets
-`XDEBUG_MODE=coverage` for PHPUnit, so it works with the `XDEBUG_MODE=off` of
-the `php` container. Other checks are Composer
+`XDEBUG_MODE=coverage` for PHPUnit, so it works when Xdebug is in another
+mode. Other checks are Composer
 scripts too: `composer phpstan`, `composer rector`, `composer php-cs-fixer` and
 `composer twig-cs-fixer`. `composer fix` runs rector, the tests and both fixers.
 
