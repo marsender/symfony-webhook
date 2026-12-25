@@ -52,11 +52,8 @@ class GithubConsumer implements ConsumerInterface
 		}
 		$data['url'] = $url;
 
-		$assignees = $issue['assignees'] ?? null;
-		if (null === $assignees) {
-			throw new \LogicException('Github issue assignees are not set');
-		}
-		$data['assignees'] = $assignees;
+		// Forgejo sends null when the issue has no assignee
+		$data['assignees'] = $issue['assignees'] ?? [];
 
 		$this->mattermostBoardService->consume($data);
 	}

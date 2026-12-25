@@ -3,7 +3,7 @@
 ![CI](https://github.com/marsender/symfony-webhook/workflows/CI/badge.svg)
 ![Code Coverage](https://github.com/marsender/symfony-webhook/raw/main/.github/badges/coverage.svg)
 
-A Symfony 8 application that receives GitHub and GitLab issue webhooks and updates the cards of Mattermost boards:
+A Symfony 8 application that receives GitHub, GitLab and Forgejo issue webhooks and updates the cards of Mattermost boards:
 
 - an opened issue creates a card;
 - a closed issue sets the card to its closed status and sets the end date;
@@ -48,7 +48,7 @@ If you have the `.env.local` of the previous install, restore it. Otherwise, cre
 | `APP_ENV` | `prod` |
 | `APP_SECRET` | a random value: `openssl rand -hex 16` |
 | `ADMIN_PASSWORD_HASH` | the hash of the `admin` password: `bin/console security:hash-password`. Quote it with single quotes, because it contains `$`. |
-| `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET` | a random value each: `openssl rand -hex 32`. The same value goes into every webhook of that provider (step 7). |
+| `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET` | a random value each: `openssl rand -hex 32`. The same value goes into every webhook of that provider (step 7). Forgejo uses the GitHub secret. |
 | `MATTERMOST_AUTH_TOKEN` | a Mattermost personal access token, or leave it empty and set `MATTERMOST_LOGIN_USER` and `MATTERMOST_LOGIN_PASSWORD` |
 | `MATTERMOST_API_URL` | `https://<mattermost host>/api/v4/users/login` |
 | `MATTERMOST_BOARD_API_URL` | `https://<mattermost host>/plugins/focalboard/api/v2` |
@@ -64,7 +64,7 @@ setfacl -m u:www-data:r .env.local && chmod o-r .env.local
 
 ### 4. Create the board config
 
-`app/mattermost_board_prod.yaml` is not in git. It maps each repository to a board, and each GitHub or GitLab user to a Mattermost user id. Restore it from the previous install, or start from `app/mattermost_board.yaml`, which documents the format.
+`app/mattermost_board_prod.yaml` is not in git. It maps each repository to a board, and each GitHub, GitLab or Forgejo user to a Mattermost user id. Restore it from the previous install, or start from `app/mattermost_board.yaml`, which documents the format.
 
 ### 5. Install the packages and build
 
@@ -96,6 +96,14 @@ In each GitHub repository, in Settings > Webhooks:
 - Secret: the value of `GITHUB_WEBHOOK_SECRET`
 - Events: "Let me select individual events", then "Issues"
 
+In each Forgejo repository, in Settings > Webhooks > Add webhook > Forgejo:
+
+- Target URL: `https://webhook.example.com/webhook/github`, because Forgejo signs and formats its webhooks as GitHub does
+- HTTP method: `POST`
+- POST content type: `application/json`
+- Secret: the value of `GITHUB_WEBHOOK_SECRET`
+- Trigger on: "Custom events", then only "Modification" under "Issue events"
+
 In each GitLab project, in Settings > Webhooks:
 
 - URL: `https://webhook.example.com/webhook/gitlab`
@@ -109,7 +117,7 @@ gh api "repos/<owner>/<repo>/hooks" --jq '.[] | select(.config.url | test("/webh
 glab api "projects/<group>%2F<project>/hooks" | jq -r '.[] | select(.url | test("/webhook/")) | .url'
 ```
 
-When a secret changes, update every webhook of that provider.
+When a secret changes, update every webhook of that provider. The GitHub secret is also in the Forgejo webhooks.
 
 ### 8. Monitor with Uptime Kuma
 
