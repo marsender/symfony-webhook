@@ -52,6 +52,25 @@ class ForgejoWebhookTest extends AbstractWebhookTestCase
 		$this->assertSame(['user-marsender'], $card['properties']['assigned-key']);
 	}
 
+	public function testOpenWithTheNoCardLabelCreatesNoCard(): void
+	{
+		$this->assertSame([], $this->consume($this->getIssuePayload('opened', null, ['ready-for-agent', 'no-card'])));
+	}
+
+	public function testOpenWithAnotherLabelCreatesACard(): void
+	{
+		$requests = $this->consume($this->getIssuePayload('opened', null, ['ready-for-agent']));
+
+		$this->assertSame(['POST'], array_column($requests, 'method'));
+	}
+
+	public function testCloseWithTheNoCardLabelUpdatesTheExistingCard(): void
+	{
+		$requests = $this->consume($this->getIssuePayload('closed', null, ['no-card']));
+
+		$this->assertSame(['GET', 'PATCH'], array_column($requests, 'method'));
+	}
+
 	#[DataProvider('provideStateChanges')]
 	public function testStateChangeUpdatesTheCardStatus(string $action, string $currentStatus, string $expectedStatus): void
 	{
@@ -90,8 +109,10 @@ class ForgejoWebhookTest extends AbstractWebhookTestCase
 
 	/**
 	 * Forgejo sends null, not an empty array, when the issue has no assignee.
+	 *
+	 * @param list<string> $labels
 	 */
-	private function getIssuePayload(string $action, ?array $assignees): array
+	private function getIssuePayload(string $action, ?array $assignees, array $labels = []): array
 	{
 		return [
 			'action' => $action,
@@ -102,6 +123,7 @@ class ForgejoWebhookTest extends AbstractWebhookTestCase
 				'html_url' => self::ISSUE_URL,
 				'number' => 1,
 				'title' => 'Forgejo issue',
+				'labels' => array_map(static fn (string $name): array => ['id' => 1, 'name' => $name], $labels),
 				'assignee' => $assignees[0] ?? null,
 				'assignees' => $assignees,
 				'state' => 'closed' === $action ? 'closed' : 'open',

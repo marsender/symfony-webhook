@@ -5,7 +5,7 @@
 
 A Symfony 8 application that receives GitHub, GitLab and Forgejo issue webhooks and updates the cards of Mattermost boards:
 
-- an opened issue creates a card;
+- an opened issue creates a card, unless it is created with the `no-card` label;
 - a closed issue sets the card to its closed status and sets the end date;
 - a reopened issue restores the open status and removes the end date.
 

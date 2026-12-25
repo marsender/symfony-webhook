@@ -19,6 +19,8 @@ class MattermostBoardService
 	private const string authTokenPattern = 'MMAUTHTOKEN=';
 	// Card timestamps are UTC: the export dates them in the time zone of the boards
 	private const string boardTimezone = 'Europe/Paris';
+	// An issue opened with this label gets no card
+	private const string noCardLabel = 'no-card';
 
 	private array $config = [];
 	private array $boardConfig = [];
@@ -44,7 +46,7 @@ class MattermostBoardService
 
 		// GitLab sends open/close/reopen, GitHub opened/closed/reopened
 		return match ($this->issue['action'] ?? null) {
-			'open', 'opened' => $this->createCard(),
+			'open', 'opened' => !in_array(self::noCardLabel, $this->issue['labels'] ?? [], true) && $this->createCard(),
 			'close', 'closed' => $this->updateCardState(true),
 			'reopen', 'reopened' => $this->updateCardState(false),
 			default => false,

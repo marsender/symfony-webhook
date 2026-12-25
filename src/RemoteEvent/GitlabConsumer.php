@@ -59,6 +59,7 @@ class GitlabConsumer implements ConsumerInterface
 
 		// GitLab omits the assignees key when the issue has no assignee
 		$data['assignees'] = $this->payload['assignees'] ?? [];
+		$data['labels'] = array_column($this->payload['labels'] ?? [], 'title');
 
 		$this->mattermostBoardService->consume($data);
 	}

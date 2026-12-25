@@ -54,6 +54,7 @@ class GithubConsumer implements ConsumerInterface
 
 		// Forgejo sends null when the issue has no assignee
 		$data['assignees'] = $issue['assignees'] ?? [];
+		$data['labels'] = array_column($issue['labels'] ?? [], 'name');
 
 		$this->mattermostBoardService->consume($data);
 	}
