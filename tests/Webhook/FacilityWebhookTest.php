@@ -119,6 +119,7 @@ class FacilityWebhookTest extends WebTestCase
 				'type' => ['valeur' => 'App\Entity\Tache', 'label' => 'la tâche'],
 				'statut' => 'active',
 				'url' => 'https://facility.example.com/Planification/1234',
+				'dateModification' => '2026-12-25T10:00:00.000000+01:00',
 				'destinataire' => ['id' => 7, 'nom' => 'Jane Doe'],
 				'auteur' => ['id' => 8, 'nom' => 'John Doe'],
 				'utilisateursConcernes' => [['id' => 7, 'nom' => 'Jane Doe']],

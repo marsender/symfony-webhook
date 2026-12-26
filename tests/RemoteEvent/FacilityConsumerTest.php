@@ -10,6 +10,7 @@ use Monolog\Handler\TestHandler;
 use Monolog\Logger;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -36,15 +37,20 @@ class FacilityConsumerTest extends TestCase
 
 	private LockFactory $lockFactory;
 
+	private ArrayAdapter $cache;
+
 	/** @var list<bool> Whether the ticket was locked during each request */
 	private array $locked = [];
 
 	private ?string $configFile = null;
 
+	private bool $apiDown = false;
+
 	protected function setUp(): void
 	{
 		$this->logs = new TestHandler();
 		$this->lockFactory = new LockFactory(new InMemoryStore());
+		$this->cache = new ArrayAdapter();
 	}
 
 	protected function tearDown(): void
@@ -216,6 +222,91 @@ class FacilityConsumerTest extends TestCase
 		$this->assertTrue($this->logs->hasError(['message' => 'Mattermost user not configured', 'context' => ['user' => 'facility:9']]));
 	}
 
+	/**
+	 * The rename was sent before the closing, but it arrives after it.
+	 */
+	#[DataProvider('olderDates')]
+	public function testOlderWebhookIsIgnored(string $date): void
+	{
+		$this->addCard(self::TICKET_URL);
+		$this->consume('PLANIFICATION_UPDATE', ['statut' => 'realisee']);
+		$cards = $this->cards;
+		$this->requests = [];
+
+		$this->consume('PLANIFICATION_UPDATE', ['nom' => 'Renamed', 'dateModification' => $date]);
+
+		$this->assertSame([], $this->requests);
+		$this->assertSame($cards, $this->cards);
+		$this->assertTrue($this->logs->hasInfo('Facility webhook older than the last one applied is ignored'));
+		$this->assertFalse($this->isTicketLocked());
+	}
+
+	/**
+	 * @return iterable<string, array{string}>
+	 */
+	public static function olderDates(): iterable
+	{
+		yield 'one microsecond' => ['2026-12-25T10:00:00.499999+01:00'];
+		yield 'later hour in another time zone' => ['2026-12-25T10:30:00.000000+02:00'];
+	}
+
+	public function testOlderWebhookOfAClosedTicketWithoutCardCreatesNoCard(): void
+	{
+		$this->consume('PLANIFICATION_UPDATE', ['statut' => 'realisee']);
+
+		$this->consume('PLANIFICATION_CREATE', ['dateModification' => '2026-12-25T09:59:59.000000+01:00']);
+
+		$this->assertSame([], $this->cards);
+	}
+
+	public function testOlderWebhookIsAppliedWhenTheNewerOneFailed(): void
+	{
+		$this->apiDown = true;
+		$this->consume('PLANIFICATION_UPDATE');
+		$this->assertTrue($this->logs->hasError('Mattermost get cards error'));
+		$this->apiDown = false;
+
+		$this->consume('PLANIFICATION_CREATE', ['dateModification' => '2026-12-25T09:59:59.000000+01:00']);
+
+		$this->assertSame(self::TICKET_URL, $this->cards['card-new']['properties']['url-key'] ?? null);
+	}
+
+	public function testNewerWebhookIsApplied(): void
+	{
+		$this->addCard(self::TICKET_URL);
+		$this->consume('PLANIFICATION_UPDATE', ['statut' => 'realisee']);
+
+		$this->consume('PLANIFICATION_UPDATE', ['dateModification' => '2026-12-25T09:00:00.500001+00:00']);
+
+		$this->assertSame('status-todo', $this->cards['card-1']['properties']['status-key']);
+	}
+
+	public function testAnotherTicketHasItsOwnDate(): void
+	{
+		$this->consume('PLANIFICATION_CREATE');
+
+		$this->consume('PLANIFICATION_CREATE', ['url' => self::TICKET_URL.'5', 'dateModification' => '2026-12-25T09:00:00.000000+01:00']);
+
+		$this->assertSame(self::TICKET_URL.'5', $this->cards['card-new']['properties']['url-key']);
+	}
+
+	#[DataProvider('invalidDates')]
+	public function testInvalidDateThrows(string $date): void
+	{
+		$this->expectException(\LogicException::class);
+
+		$this->consume('PLANIFICATION_UPDATE', ['dateModification' => $date]);
+	}
+
+	/**
+	 * @return iterable<string, array{string}>
+	 */
+	public static function invalidDates(): iterable
+	{
+		yield 'relative' => ['now'];
+		yield 'without microseconds' => ['2026-12-25T10:00:00+01:00'];
+	}
+
 	public function testTheTicketIsLockedFromTheSearchToTheCreationOfItsCard(): void
 	{
 		$this->consume('PLANIFICATION_CREATE');
@@ -238,7 +329,7 @@ class FacilityConsumerTest extends TestCase
 	 */
 	public static function requiredFields(): iterable
 	{
-		foreach (['destinataire', 'statut', 'incrementId', 'nom', 'url'] as $field) {
+		foreach (['destinataire', 'statut', 'incrementId', 'nom', 'url', 'dateModification'] as $field) {
 			yield $field => [$field];
 		}
 	}
@@ -278,9 +369,10 @@ class FacilityConsumerTest extends TestCase
 
 	private function consume(string $eventType, array $ticket = [], string $entityType = 'planification'): void
 	{
+		$logger = new Logger('test', [$this->logs]);
 		$service = new MattermostBoardService(
 			new MockHttpClient($this->answer(...)),
-			new Logger('test', [$this->logs]),
+			$logger,
 			null === $this->configFile ? dirname(__DIR__) : dirname($this->configFile),
 			'',
 			'token',
@@ -290,7 +382,7 @@ class FacilityConsumerTest extends TestCase
 			null === $this->configFile ? 'fixtures/mattermost_board.yaml' : basename($this->configFile),
 		);
 
-		(new FacilityConsumer($service, $this->lockFactory))->consume(new RemoteEvent($eventType, '1234', [
+		(new FacilityConsumer($service, $this->lockFactory, $this->cache, $logger))->consume(new RemoteEvent($eventType, '1234', [
 			'event_type' => $eventType,
 			'entity_type' => $entityType,
 			'payload' => array_replace([
@@ -300,6 +392,7 @@ class FacilityConsumerTest extends TestCase
 				'type' => ['valeur' => 'App\Entity\Tache', 'label' => 'la tâche'],
 				'statut' => 'active',
 				'url' => self::TICKET_URL,
+				'dateModification' => '2026-12-25T10:00:00.500000+01:00',
 				'destinataire' => ['id' => 7, 'nom' => 'Jane Doe'],
 				'auteur' => null,
 				'utilisateursConcernes' => [['id' => 8, 'nom' => 'John Doe'], ['id' => 7, 'nom' => 'Jane Doe']],
@@ -314,6 +407,9 @@ class FacilityConsumerTest extends TestCase
 	{
 		$this->requests[] = $method.' '.substr($url, strlen(self::API_URL));
 		$this->locked[] = $this->isTicketLocked();
+		if ($this->apiDown) {
+			return new MockResponse('', ['http_code' => 503]);
+		}
 		if ('GET' === $method) {
 			return new MockResponse((string) json_encode(array_values($this->cards)));
 		}

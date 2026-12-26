@@ -15,7 +15,8 @@ For Facility, a card follows a ticket (a Facility task) that is assigned to the 
 - a done or cancelled ticket sets the card to its closed status and sets the end date;
 - a ticket that is active again restores the open status and removes the end date. Every update of an active ticket sets the open status, even when the card was moved to another column;
 - a renamed ticket renames the card, and overwrites a title edited on the board;
-- a deleted or reassigned ticket keeps its card unchanged.
+- a deleted or reassigned ticket keeps its card unchanged;
+- a webhook older than the last one applied to the same ticket is ignored, from its `dateModification` field.
 
 The `/board/export` page exports the activity of a board for a period, with the total in days and the amount for a daily rate.
 

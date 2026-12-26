@@ -57,6 +57,8 @@ class MattermostBoardService
 	 * Align the card of a ticket with its state, for a sender that gives the state of the ticket and not an action.
 	 *
 	 * @param array{repository: string, user: string, title: string, url: string, assignees: array, closed: bool} $ticket
+	 *
+	 * @return bool Whether the board matches the ticket: a closed ticket needs no card
 	 */
 	public function syncTicket(array $ticket): bool
 	{
@@ -99,7 +101,7 @@ class MattermostBoardService
 		}
 
 		if ($ticket['closed']) {
-			return false;
+			return true;
 		}
 
 		if ('' === $this->getCreatedBy()) {
