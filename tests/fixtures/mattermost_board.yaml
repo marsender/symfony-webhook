@@ -1,5 +1,6 @@
 users:
   marsender: user-marsender
+  facility:7: user-jane
 
 repos:
   board-closable:
@@ -26,3 +27,4 @@ repos:
   facility-project/backend: board-closable
   marsender/symfony-webhook: board-closable
   marsender/legacy: board-no-closed-status
+  facility: board-closable

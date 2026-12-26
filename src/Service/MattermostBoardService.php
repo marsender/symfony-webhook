@@ -53,6 +53,66 @@ class MattermostBoardService
 		};
 	}
 
+	/**
+	 * Align the card of a ticket with its state, for a sender that gives the state of the ticket and not an action.
+	 *
+	 * @param array{repository: string, user: string, title: string, url: string, assignees: array, closed: bool} $ticket
+	 */
+	public function syncTicket(array $ticket): bool
+	{
+		if (!$this->loadConfig()) {
+			return false;
+		}
+
+		$repository = $ticket['repository'];
+		// The title is set after setBoardConfig(), which adds the repository name to it
+		$this->issue = array_diff_key($ticket, ['title' => true]);
+		// setBoardConfig() falls back to the default board, which must not receive tickets
+		if (!isset($this->config['repos'][$repository]) || !$this->setBoardConfig($repository) || '' === $this->getBoardId()) {
+			$this->logger->error('Mattermost board not configured', [
+				'repository' => $repository,
+			]);
+
+			return false;
+		}
+		$this->issue['title'] = $ticket['title'];
+
+		$statusValue = $this->getStatusValue($ticket['closed']);
+		if ('' === $statusValue) {
+			return false;
+		}
+
+		$authToken = $this->getAuthenticationToken();
+		if (null === $authToken) {
+			return false;
+		}
+
+		$boardId = $this->getBoardId();
+		$cards = $this->getCards($boardId, $authToken);
+		if (null === $cards) {
+			return false;
+		}
+
+		$ticketCards = $this->findIssueCards($cards);
+		if ([] !== $ticketCards) {
+			return $this->updateCards($ticketCards, $statusValue, $ticket['closed'], $authToken, $ticket['title']);
+		}
+
+		if ($ticket['closed']) {
+			return false;
+		}
+
+		if ('' === $this->getCreatedBy()) {
+			$this->logger->error('Mattermost user not configured', [
+				'user' => $ticket['user'],
+			]);
+
+			return false;
+		}
+
+		return $this->postCard($boardId, $authToken);
+	}
+
 	public function getRepositories(): ?array
 	{
 		if (!$this->loadConfig()) {
@@ -312,6 +372,12 @@ class MattermostBoardService
 		if ('' === $boardId || '0' === $boardId) {
 			return false;
 		}
+
+		return $this->postCard($boardId, $authToken);
+	}
+
+	private function postCard(string $boardId, string $authToken): bool
+	{
 		$url = sprintf('%s/boards/%s/cards', $this->mattermostBoardApiUrl, $boardId);
 
 		$card = [];
@@ -357,8 +423,6 @@ class MattermostBoardService
 	 */
 	private function updateCardState(bool $closed): bool
 	{
-		$statusConfigKey = $closed ? 'statusClosedValue' : 'statusValue';
-
 		if (!$this->loadConfig()) {
 			return false;
 		}
@@ -373,14 +437,8 @@ class MattermostBoardService
 			return false;
 		}
 
-		$properties = $this->boardConfig['properties'];
-		$statusValue = $properties[$statusConfigKey] ?? '';
+		$statusValue = $this->getStatusValue($closed);
 		if ('' === $statusValue) {
-			$this->logger->warning('Mattermost board status not configured', [
-				'repository' => $repository,
-				'config_key' => $statusConfigKey,
-			]);
-
 			return false;
 		}
 
@@ -394,31 +452,71 @@ class MattermostBoardService
 			return false;
 		}
 
+		$issueCards = $this->findIssueCards($cards);
+		if ([] === $issueCards) {
+			$this->logger->info('Mattermost card not found for issue', [
+				'url' => $this->issue['url'],
+			]);
+
+			return false;
+		}
+
+		return $this->updateCards($issueCards, $statusValue, $closed, $authToken);
+	}
+
+	/**
+	 * Get the status option id of an open or closed issue, empty when the board config has none.
+	 */
+	private function getStatusValue(bool $closed): string
+	{
+		$configKey = $closed ? 'statusClosedValue' : 'statusValue';
+		$statusValue = $this->boardConfig['properties'][$configKey] ?? '';
+		if ('' === $statusValue) {
+			$this->logger->warning('Mattermost board status not configured', [
+				'repository' => $this->issue['repository'],
+				'config_key' => $configKey,
+			]);
+		}
+
+		return $statusValue;
+	}
+
+	/**
+	 * Get the cards linked to the issue url.
+	 */
+	private function findIssueCards(array $cards): array
+	{
+		$urlKey = $this->boardConfig['properties']['urlKey'];
 		$issueKey = $this->getIssueKey($this->issue['url']);
-		$found = false;
+
+		return array_filter($cards, function (array $card) use ($urlKey, $issueKey): bool {
+			$cardUrl = $card['properties'][$urlKey] ?? null;
+
+			return is_string($cardUrl) && $this->getIssueKey($cardUrl) === $issueKey;
+		});
+	}
+
+	/**
+	 * Set the status and the date range end of the cards, and their title when it is given.
+	 */
+	private function updateCards(array $cards, string $statusValue, bool $closed, string $authToken, ?string $title = null): bool
+	{
 		foreach ($cards as $card) {
-			$cardUrl = $card['properties'][$properties['urlKey']] ?? null;
-			if (!is_string($cardUrl) || $this->getIssueKey($cardUrl) !== $issueKey) {
-				continue;
+			$patch = [];
+			if (null !== $title && ($card['title'] ?? null) !== $title) {
+				$patch['title'] = $title;
 			}
-			$found = true;
 			$updatedProperties = $this->getStateUpdatedProperties($card['properties'], $statusValue, $closed);
-			if ([] === $updatedProperties) {
-				continue;
+			if ([] !== $updatedProperties) {
+				// The board API replaces all the properties of the card with the patched ones: send them all
+				$patch['updatedProperties'] = array_replace($card['properties'], $updatedProperties);
 			}
-			// The board API replaces all the properties of the card with the patched ones: send them all
-			if (!$this->patchCard($card['id'], array_replace($card['properties'], $updatedProperties), $authToken)) {
+			if ([] !== $patch && !$this->patchCard($card['id'], $patch, $authToken)) {
 				return false;
 			}
 		}
 
-		if (!$found) {
-			$this->logger->info('Mattermost card not found for issue', [
-				'url' => $this->issue['url'],
-			]);
-		}
-
-		return $found;
+		return true;
 	}
 
 	/**
@@ -502,11 +600,12 @@ class MattermostBoardService
 	}
 
 	/**
-	 * Set the properties of a card: the board API replaces all of them with the given ones.
+	 * Patch a card. The board API keeps the fields missing from the patch, but updatedProperties replaces all the properties.
 	 *
 	 * @see https://github.com/mattermost/focalboard/blob/main/server/api/cards.go PATCH /cards/{cardID}
+	 * @see https://github.com/mattermost/focalboard/blob/main/server/model/card.go CardPatch
 	 */
-	private function patchCard(string $cardId, array $updatedProperties, string $authToken): bool
+	private function patchCard(string $cardId, array $patch, string $authToken): bool
 	{
 		$url = sprintf('%s/cards/%s', $this->mattermostBoardApiUrl, $cardId);
 
@@ -516,7 +615,7 @@ class MattermostBoardService
 					'Authorization' => sprintf('Bearer %s', $authToken),
 					'X-Requested-With' => 'XMLHttpRequest',
 				],
-				'json' => ['updatedProperties' => $updatedProperties],
+				'json' => $patch,
 			]);
 
 			$statusCode = $response->getStatusCode();

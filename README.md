@@ -3,15 +3,23 @@
 ![CI](https://github.com/marsender/symfony-webhook/workflows/CI/badge.svg)
 ![Code Coverage](https://github.com/marsender/symfony-webhook/raw/main/.github/badges/coverage.svg)
 
-A Symfony 8 application that receives GitHub, GitLab and Forgejo issue webhooks and updates the cards of Mattermost boards:
+A Symfony 8 application that receives GitHub, GitLab and Forgejo issue webhooks, and Facility ticket webhooks, and updates the cards of Mattermost boards. For GitHub, GitLab and Forgejo:
 
 - an opened issue creates a card, unless it is created with the `no-card` label;
 - a closed issue sets the card to its closed status and sets the end date;
 - a reopened issue restores the open status and removes the end date.
 
+For Facility, a card follows a ticket (a Facility task) that is assigned to the user whose webhook URL is called:
+
+- an active ticket creates a card when it has none. This also happens on an update, because a ticket is often assigned after its creation;
+- a done or cancelled ticket sets the card to its closed status and sets the end date;
+- a ticket that is active again restores the open status and removes the end date. Every update of an active ticket sets the open status, even when the card was moved to another column;
+- a renamed ticket renames the card, and overwrites a title edited on the board;
+- a deleted or reassigned ticket keeps its card unchanged.
+
 The `/board/export` page exports the activity of a board for a period, with the total in days and the amount for a daily rate.
 
-Every page except `/webhook/...` asks for the `admin` login. Webhooks must be signed with the secret of their provider.
+Every page except `/webhook/...` asks for the `admin` login. GitHub, GitLab and Forgejo webhooks must carry the signature or the secret token of their provider. Facility does not sign its webhooks: its secret is a token in the webhook URL.
 
 ## Requirements
 
@@ -49,6 +57,7 @@ If you have the `.env.local` of the previous install, restore it. Otherwise, cre
 | `APP_SECRET` | a random value: `openssl rand -hex 16` |
 | `ADMIN_PASSWORD_HASH` | the hash of the `admin` password: `bin/console security:hash-password`. Quote it with single quotes, because it contains `$`. |
 | `GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_SECRET` | a random value each: `openssl rand -hex 32`. The same value goes into every webhook of that provider (step 7). Forgejo uses the GitHub secret. |
+| `FACILITY_WEBHOOK_SECRET` | a random value: `openssl rand -hex 32`. It goes into the webhook URL of each Facility user (step 7). Leave it empty to reject every Facility webhook. |
 | `MATTERMOST_AUTH_TOKEN` | a Mattermost personal access token, or leave it empty and set `MATTERMOST_LOGIN_USER` and `MATTERMOST_LOGIN_PASSWORD` |
 | `MATTERMOST_API_URL` | `https://<mattermost host>/api/v4/users/login` |
 | `MATTERMOST_BOARD_API_URL` | `https://<mattermost host>/plugins/focalboard/api/v2` |
@@ -65,6 +74,11 @@ setfacl -m u:www-data:r .env.local && chmod o-r .env.local
 ### 4. Create the board config
 
 `app/mattermost_board_prod.yaml` is not in git. It maps each repository to a board, and each GitHub, GitLab or Forgejo user to a Mattermost user id. Restore it from the previous install, or start from `app/mattermost_board.yaml`, which documents the format.
+
+For Facility, add two entries:
+
+- under `repos`, a `facility` key that names the board of the tickets. Without it, the app logs an error and creates no card: the tickets never go to the `default` board
+- under `users`, a `facility:<user id>` key for each Facility user who sends webhooks, for example `facility:7`. This user becomes the creator and the assignee of the card. When the user is missing, the app logs an error and creates no card
 
 ### 5. Install the packages and build
 
@@ -109,6 +123,12 @@ In each GitLab project, in Settings > Webhooks:
 - URL: `https://webhook.example.com/webhook/gitlab`
 - Secret token: the value of `GITLAB_WEBHOOK_SECRET`
 - Trigger: "Issues events"
+
+In Facility, each user who wants cards pastes this URL in their outgoing webhook settings, as the URL for tasks (planification):
+
+- URL: `https://webhook.example.com/webhook/facility?token=<the value of FACILITY_WEBHOOK_SECRET>`
+
+The secret is part of the URL, so the access log of the web server contains it. Give access to this log only to the people who may know the secret. The app replaces the token with `REDACTED` in its own logs.
 
 To list the repositories that already send webhooks to the app, with the `gh` and `glab` CLIs:
 

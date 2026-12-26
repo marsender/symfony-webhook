@@ -1,6 +1,8 @@
 users:
   marsender: ynrzgwid4bb3jgn377jqsoy8oc
   other-user: xxx
+  # A Facility user is "facility:" and the id of the user in Facility
+  facility:7: xxx
 
 # Repos names are either
 # - a name to be reused for the config of another repo
@@ -22,5 +24,8 @@ repos:
   marsender/react-dolibarr-front: Opale/projects
   marsender/symfony-webhook: Opale/projects
   marsender/symfony-assetmapper: Opale/projects
+
+  # Board of the Facility tickets. Without this key, the tickets get no card: they never use the default board
+  facility: Opale/projects
 
   default: Opale/projects

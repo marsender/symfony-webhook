@@ -13,3 +13,6 @@ webhook:
     glpi:
       service: App\Webhook\GlpiWebhookParser
       secret: '%env(GLPI_WEBHOOK_SECRET)%'
+    facility:
+      service: App\Webhook\FacilityWebhookParser
+      secret: '%env(FACILITY_WEBHOOK_SECRET)%'
